@@ -89,7 +89,7 @@ export default function WishlistPage() {
                 <div className="mt-3 pt-3 border-t border-slate-100">
                   <button
                     onClick={() => {
-                      addItem(item, 1, true);
+                      if (!addItem(item, 1, true)) return;
                       removeFromWishlist(item.id);
                     }}
                     className="w-full bg-[#0c2340] hover:bg-[#163864] text-white py-2 rounded text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-sm"

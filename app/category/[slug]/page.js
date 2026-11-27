@@ -20,6 +20,8 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import ProductCard from "@/components/ProductCard";
+import ProductPagination from "@/components/ProductPagination";
+import useProductPage from "@/lib/useProductPage";
 import { categoryIconMap } from "@/components/Header";
 import { useCart } from "@/components/CartContext";
 
@@ -65,15 +67,13 @@ export default function CategoryPage({ params }) {
   const { addItem } = useCart();
 
   // API data state
-  const [allProducts, setAllProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [brands, setBrands] = useState([]);
-  const [loading, setLoading] = useState(true);
 
   // Filter state
   const [selectedBrands, setSelectedBrands] = useState([]);
   const [selectedCategories, setSelectedCategories] = useState([]);
-  const [priceRange, setPriceRange] = useState([0, 5000]);
+  const [priceFilter, setPriceRange] = useState(null);
   const [minRating, setMinRating] = useState(0);
   const [minDiscount, setMinDiscount] = useState(0);
   const [inStockOnly, setInStockOnly] = useState(false);
@@ -82,108 +82,27 @@ export default function CategoryPage({ params }) {
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
   const [brandSearch, setBrandSearch] = useState("");
 
+  const listing = useProductPage({
+    ...(slug !== "all" ? { category: slug } : {}),
+    brandIds: selectedBrands.join(','), categoryIds: selectedCategories.join(','),
+    ...(priceFilter ? { minPrice: priceFilter[0], maxPrice: priceFilter[1] } : {}),
+    minRating, minDiscount, stockStatus: inStockOnly ? 'in' : 'all', sort, includeFacets: true,
+  });
+  const { products: filtered, total, loading } = listing;
+  const maxProductPrice = Math.max(500, Math.ceil((listing.maxPrice || 5000) / 50) * 50);
+  const priceRange = priceFilter || [0, maxProductPrice];
   useEffect(() => {
-    async function load() {
-      setLoading(true);
-      try {
-        const [prodData, catData, brandData] = await Promise.all([
-          api.products.getAll(slug !== "all" ? { category: slug } : {}),
-          api.categories.getAll(),
-          api.brands.getAll(),
-        ]);
-        const products = Array.isArray(prodData) ? prodData : (prodData.data || []);
-        const cats = Array.isArray(catData) ? catData : (catData.data || []);
-        const brnds = Array.isArray(brandData) ? brandData : (brandData.data || []);
-        setAllProducts(products);
-        setCategories(cats);
-        setBrands(brnds);
-        const maxP = Math.max(...products.map((p) => Number(p.price) || 0), 500);
-        setPriceRange([0, maxP]);
-      } catch (e) {
-        console.error("Category page load error:", e);
-      } finally {
-        setLoading(false);
-      }
-    }
-    load();
-  }, [slug]);
-
-  const category = categories.find((c) => c.slug === slug || c.id === slug);
+    let cancelled = false;
+    Promise.all([api.categories.getAll(), api.brands.getAll()]).then(([cats, brnds]) => {
+      if (!cancelled) { setCategories(cats.data || cats); setBrands(brnds.data || brnds); }
+    }).catch(console.error);
+    return () => { cancelled = true; };
+  }, []);
+  useEffect(() => { setSelectedBrands([]); setSelectedCategories([]); setPriceRange(null); setMinRating(0); setMinDiscount(0); setInStockOnly(false); }, [slug]);
+  const category = categories.find(c => c.slug === slug || c.id === slug);
   const title = slug === "all" ? "All Products & Catalog" : category?.name || "Products";
-
-  const base = useMemo(() => allProducts, [allProducts]);
-
-  function productMatchesBrand(p, b) {
-    if (!b) return false;
-    return (
-      p.brandRefId === b.id ||
-      p.brandRef?.id === b.id ||
-      p.brandId === b.id ||
-      p.brandId === b.slug ||
-      p.brandRef?.slug === b.slug ||
-      (typeof p.brand === "string" && p.brand.toLowerCase() === b.name?.toLowerCase())
-    );
-  }
-
-  function productMatchesCategory(p, c) {
-    if (!c) return false;
-    return (
-      p.categoryId === c.id ||
-      p.categoryRef?.id === c.id ||
-      p.category === c.id ||
-      p.category === c.slug ||
-      p.categoryRef?.slug === c.slug ||
-      (typeof p.category === "string" && p.category.toLowerCase() === c.name?.toLowerCase())
-    );
-  }
-
-  const availableBrands = useMemo(() => {
-    return brands.filter((b) => base.some((p) => productMatchesBrand(p, b)));
-  }, [base, brands]);
-
-  const availableCategories = useMemo(() => {
-    if (slug !== "all") return [];
-    return categories.filter((c) => allProducts.some((p) => productMatchesCategory(p, c)));
-  }, [slug, allProducts, categories]);
-
-  const maxProductPrice = useMemo(() => Math.max(...base.map((p) => Number(p.price) || 0), 500), [base]);
-
-  const filteredBrands = useMemo(() =>
-    availableBrands.filter((b) =>
-      b.name.toLowerCase().includes(brandSearch.toLowerCase())
-    ), [availableBrands, brandSearch]);
-
-  const filtered = useMemo(() => {
-    let list = base.filter((p) => {
-      const price = Number(p.price) || 0;
-      if (price < priceRange[0] || price > priceRange[1]) return false;
-      if (selectedBrands.length) {
-        const matchesAnyBrand = selectedBrands.some((sbId) => {
-          const bObj = brands.find((b) => b.id === sbId || b.slug === sbId);
-          return bObj ? productMatchesBrand(p, bObj) : (p.brandId === sbId || p.brandRefId === sbId);
-        });
-        if (!matchesAnyBrand) return false;
-      }
-      if (selectedCategories.length) {
-        const matchesAnyCat = selectedCategories.some((scId) => {
-          const cObj = categories.find((c) => c.id === scId || c.slug === scId);
-          return cObj ? productMatchesCategory(p, cObj) : (p.categoryId === scId || p.category === scId);
-        });
-        if (!matchesAnyCat) return false;
-      }
-      if (minRating && (Number(p.rating) || 0) < minRating) return false;
-      if (minDiscount && (Number(p.discount) || 0) < minDiscount) return false;
-      if (inStockOnly && (Number(p.stock) || 0) <= 0) return false;
-      return true;
-    });
-
-    if (sort === "price-low") list = [...list].sort((a, b) => Number(a.price) - Number(b.price));
-    else if (sort === "price-high") list = [...list].sort((a, b) => Number(b.price) - Number(a.price));
-    else if (sort === "rating") list = [...list].sort((a, b) => Number(b.rating) - Number(a.rating));
-    else if (sort === "discount") list = [...list].sort((a, b) => (Number(b.discount) || 0) - (Number(a.discount) || 0));
-    else if (sort === "newest") list = [...list].reverse();
-    return list;
-  }, [base, brands, categories, selectedBrands, selectedCategories, priceRange, minRating, minDiscount, inStockOnly, sort]);
+  const availableCategories = slug === "all" ? categories : [];
+  const filteredBrands = brands.filter(b => b.name.toLowerCase().includes(brandSearch.toLowerCase()));
 
   function toggleBrand(id) {
     setSelectedBrands((prev) => prev.includes(id) ? prev.filter((b) => b !== id) : [...prev, id]);
@@ -196,7 +115,7 @@ export default function CategoryPage({ params }) {
   function clearAllFilters() {
     setSelectedBrands([]);
     setSelectedCategories([]);
-    setPriceRange([0, maxProductPrice]);
+    setPriceRange(null);
     setMinRating(0);
     setMinDiscount(0);
     setInStockOnly(false);
@@ -205,7 +124,7 @@ export default function CategoryPage({ params }) {
   const activeFilterCount =
     selectedBrands.length +
     selectedCategories.length +
-    (priceRange[1] < maxProductPrice ? 1 : 0) +
+    (priceFilter ? 1 : 0) +
     (minRating > 0 ? 1 : 0) +
     (minDiscount > 0 ? 1 : 0) +
     (inStockOnly ? 1 : 0);
@@ -314,7 +233,7 @@ export default function CategoryPage({ params }) {
                 </span>
               </div>
               <span className="text-[10px] text-slate-400 font-medium">
-                ({base.filter((p) => productMatchesBrand(p, b)).length})
+                
               </span>
             </label>
           ))}
@@ -357,7 +276,7 @@ export default function CategoryPage({ params }) {
                     </span>
                   </div>
                   <span className="text-[10px] text-slate-400">
-                    ({allProducts.filter((p) => productMatchesCategory(p, c)).length})
+                    
                   </span>
                 </label>
               );
@@ -422,16 +341,6 @@ export default function CategoryPage({ params }) {
     </div>
   );
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-[#f8fafc] flex items-center justify-center py-20">
-        <div className="flex flex-col items-center gap-3 text-slate-500">
-          <Loader2 size={36} className="animate-spin text-[#0c2340]" />
-          <p className="text-sm font-medium">Loading products…</p>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="min-h-screen bg-[#f8fafc] py-5">
@@ -458,7 +367,7 @@ export default function CategoryPage({ params }) {
               {title}
             </h1>
             <p className="text-xs text-slate-500 mt-1">
-              Showing <strong className="text-slate-800">{filtered.length}</strong> verified products
+              Showing <strong className="text-slate-800">{total}</strong> verified products
             </p>
           </div>
 
@@ -547,7 +456,7 @@ export default function CategoryPage({ params }) {
                 </button>
               );
             })}
-            {priceRange[1] < maxProductPrice && (
+            {priceFilter && (
               <button
                 onClick={() => setPriceRange([0, maxProductPrice])}
                 className="filter-chip"
@@ -588,7 +497,7 @@ export default function CategoryPage({ params }) {
 
           {/* Product Items Area */}
           <div>
-            {filtered.length === 0 ? (
+            {loading ? <div role="status" className="p-12 text-center">Loading products...</div> : listing.error ? <div role="alert" className="p-8 text-center text-red-700">{listing.error}<button className="btn-primary ml-3" onClick={listing.retry}>Retry</button></div> : filtered.length === 0 ? (
               <div className="bg-white p-12 rounded border border-slate-200 text-center shadow-sm">
                 <Tag size={36} className="text-slate-300 mx-auto mb-3" />
                 <h3 className="text-base font-bold text-slate-800 mb-1">
@@ -675,6 +584,7 @@ export default function CategoryPage({ params }) {
                 })}
               </div>
             )}
+            <ProductPagination {...listing} />
           </div>
         </div>
       </div>
@@ -705,7 +615,7 @@ export default function CategoryPage({ params }) {
                   onClick={() => setFilterDrawerOpen(false)}
                   className="w-full btn-red py-2 text-xs font-bold rounded"
                 >
-                  Apply & View {filtered.length} Products
+                  Apply & View {total} Products
                 </button>
               </div>
             </div>

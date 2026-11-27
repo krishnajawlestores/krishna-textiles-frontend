@@ -1,31 +1,49 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
+  const router = useRouter();
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    try {
-      const storedToken = localStorage.getItem("kt_customer_token");
-      const storedUser = localStorage.getItem("kt_customer_user");
-      if (storedToken) {
-        setToken(storedToken);
-      }
-      if (storedUser) {
-        setUser(JSON.parse(storedUser));
-      }
-    } catch (e) {
-      console.error("Failed to parse stored customer auth", e);
-    } finally {
-      setLoading(false);
+    let cancelled = false;
+    async function restore() {
+      try {
+        const storedToken = localStorage.getItem('kt_customer_token');
+        if (!storedToken) return;
+        const response = await api.auth.getProfile();
+        if (!cancelled && response?.user) {
+          setToken(storedToken); setUser(response.user);
+          localStorage.setItem('kt_customer_user', JSON.stringify(response.user));
+          if (response.session) localStorage.setItem('kt_customer_session', JSON.stringify(response.session));
+        }
+      } catch {
+        if (!cancelled) { setToken(null); setUser(null); }
+      } finally { if (!cancelled) setLoading(false); }
     }
+    restore();
+    return () => { cancelled = true; };
   }, []);
+
+  const requireSignIn = () => {
+    let valid = !loading && !!token && !!user;
+    try {
+      valid = valid && localStorage.getItem('kt_customer_token') === token;
+      const session = JSON.parse(localStorage.getItem('kt_customer_session') || 'null');
+      if (session?.expiresAt && new Date(session.expiresAt).getTime() <= Date.now()) valid = false;
+    } catch { valid = false; }
+    if (valid) return true;
+    const returnTo = window.location.pathname + window.location.search;
+    router.push(`/signin?returnTo=${encodeURIComponent(returnTo)}`);
+    return false;
+  };
 
   const login = async (email, password) => {
     const res = await api.auth.login(email, password);
@@ -93,6 +111,7 @@ export function AuthProvider({ children }) {
         register,
         logout,
         refreshProfile,
+        requireSignIn,
       }}
     >
       {children}

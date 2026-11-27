@@ -2,39 +2,42 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 
+import { useAuth } from "@/context/AuthContext";
+
 const WishlistContext = createContext(null);
 const STORAGE_KEY = "kt_customer_wishlist";
 
 export function WishlistProvider({ children }) {
+  const { user, isAuthenticated, requireSignIn } = useAuth();
+  const storageKey = isAuthenticated && user?.id ? `${STORAGE_KEY}:${user.id}` : null;
   const [wishlist, setWishlist] = useState([]);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
+    setWishlist([]);
+    setLoaded(null);
+    if (!storageKey) return;
     try {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored) {
-        setWishlist(JSON.parse(stored));
-      }
-    } catch (e) {
-      console.error("Failed to parse wishlist from storage", e);
-    } finally {
-      setLoaded(true);
-    }
-  }, []);
+      const stored = JSON.parse(localStorage.getItem(storageKey) || '[]');
+      if (Array.isArray(stored)) setWishlist(stored);
+    } catch {}
+    setLoaded(storageKey);
+  }, [storageKey]);
 
   useEffect(() => {
-    if (loaded) {
+    if (storageKey && loaded === storageKey) {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(wishlist));
+        localStorage.setItem(storageKey, JSON.stringify(wishlist));
       } catch (e) {}
     }
-  }, [wishlist, loaded]);
+  }, [wishlist, loaded, storageKey]);
 
   const isInWishlist = (productId) => {
-    return wishlist.some((item) => item.id === productId || item.slug === productId);
+    return isAuthenticated && loaded === storageKey && wishlist.some((item) => item.id === productId || item.slug === productId);
   };
 
   const addToWishlist = (product) => {
+    if (!requireSignIn() || loaded !== storageKey) return false;
     if (!isInWishlist(product.id)) {
       setWishlist((prev) => [
         ...prev,
@@ -59,6 +62,7 @@ export function WishlistProvider({ children }) {
   };
 
   const toggleWishlist = (product) => {
+    if (!requireSignIn() || loaded !== storageKey) return false;
     if (isInWishlist(product.id)) {
       removeFromWishlist(product.id);
     } else {
@@ -73,8 +77,8 @@ export function WishlistProvider({ children }) {
   return (
     <WishlistContext.Provider
       value={{
-        wishlist,
-        count: wishlist.length,
+        wishlist: isAuthenticated && loaded === storageKey ? wishlist : [],
+        count: isAuthenticated && loaded === storageKey ? wishlist.length : 0,
         isInWishlist,
         addToWishlist,
         removeFromWishlist,

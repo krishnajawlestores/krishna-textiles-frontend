@@ -3,31 +3,14 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import ProductCard from "@/components/ProductCard";
+import ProductPagination from "@/components/ProductPagination";
+import useProductPage from "@/lib/useProductPage";
 import { Tag, Sparkles, Percent, Package, Truck, ChevronRight, Loader2 } from "lucide-react";
 import Link from "next/link";
 
 export default function OffersPage() {
-  const [deals, setDeals] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    async function loadDeals() {
-      setLoading(true);
-      try {
-        const prodData = await api.products.getAll();
-        const products = Array.isArray(prodData) ? prodData : (prodData.data || []);
-        const discounted = products
-          .filter((p) => (Number(p.discount) || 0) > 0 || (Number(p.mrp) > Number(p.price)))
-          .sort((a, b) => (Number(b.discount) || 0) - (Number(a.discount) || 0));
-        setDeals(discounted.length > 0 ? discounted : products);
-      } catch (err) {
-        console.error("Error loading offers:", err);
-      } finally {
-        setLoading(false);
-      }
-    }
-    loadDeals();
-  }, []);
+  const listing = useProductPage({ dealsOnly: true, sort: 'discount' });
+  const { products: deals, total, loading } = listing;
 
   return (
     <div className="min-h-screen bg-[#f8fafc] py-6">
@@ -107,7 +90,7 @@ export default function OffersPage() {
         {/* Products Grid */}
         <div className="flex items-center justify-between mb-4">
           <h2 className="section-title">
-            All Discounted Textile Deals ({deals.length})
+            All Discounted Textile Deals ({total})
           </h2>
           <span className="text-xs text-slate-500 font-medium">Sorted by Highest Discount</span>
         </div>
@@ -116,7 +99,7 @@ export default function OffersPage() {
           <div className="flex justify-center items-center py-20">
             <Loader2 className="animate-spin text-[#0c2340]" size={36} />
           </div>
-        ) : deals.length === 0 ? (
+        ) : listing.error ? <p role="alert">{listing.error} <button onClick={listing.retry}>Retry</button></p> : deals.length === 0 ? (
           <div className="bg-white p-12 text-center text-xs text-slate-500 rounded border border-slate-200">
             No active promotional deals right now. Check back soon!
           </div>
@@ -127,6 +110,7 @@ export default function OffersPage() {
             ))}
           </div>
         )}
+        <ProductPagination {...listing} />
       </div>
     </div>
   );

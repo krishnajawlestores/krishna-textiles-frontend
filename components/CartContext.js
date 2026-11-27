@@ -3,26 +3,31 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { calculateUnitPrice } from "@/lib/pricing";
 
+import { useAuth } from "@/context/AuthContext";
+
 const CartContext = createContext(null);
 const STORAGE_KEY = "krishna-textiles-cart";
 
 export function CartProvider({ children }) {
+  const { user, isAuthenticated, requireSignIn } = useAuth();
+  const storageKey = isAuthenticated && user?.id ? `${STORAGE_KEY}:${user.id}` : null;
   const [items, setItems] = useState([]);
   const [loaded, setLoaded] = useState(false);
   const [isCartOpen, setIsCartOpen] = useState(false);
 
   useEffect(() => {
+    setItems([]);
+    setLoaded(null);
+    if (!storageKey) return;
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) setItems(JSON.parse(raw));
-    } catch (e) {
-      // ignore parse errors
-    }
-    setLoaded(true);
-  }, []);
+      const stored = JSON.parse(localStorage.getItem(storageKey) || '[]');
+      if (Array.isArray(stored)) setItems(stored);
+    } catch {}
+    setLoaded(storageKey);
+  }, [storageKey]);
 
   useEffect(() => {
-    if (loaded) {
+    if (storageKey && loaded === storageKey) {
       try {
         // Strip base64 image data before persisting to localStorage —
         // base64 images can be 10-100KB each and quickly exceed the 5MB localStorage limit.
@@ -35,14 +40,15 @@ export function CartProvider({ children }) {
               ? item.imageUrl
               : "",
         }));
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(persistable));
+        localStorage.setItem(storageKey, JSON.stringify(persistable));
       } catch (e) {
         // localStorage full or unavailable — silently ignore
       }
     }
-  }, [items, loaded]);
+  }, [items, loaded, storageKey]);
 
   function addToCart(product, size, qty = 1, openDrawer = true, customUnitPrice = null, color = null, itemImageUrl = null) {
+    if (!requireSignIn() || loaded !== storageKey) return false;
     const rawCategory = product.category?.slug || product.categoryId || product.category || "";
 
     // Check if product has size-specific variants
@@ -113,6 +119,7 @@ export function CartProvider({ children }) {
     if (openDrawer) {
       setIsCartOpen(true);
     }
+    return true;
   }
 
   function updateQty(key, qty) {
@@ -142,7 +149,7 @@ export function CartProvider({ children }) {
   // Convenience: add product with its first size (used by quick-add buttons)
   function addItem(product, qty = 1, openDrawer = true) {
     const size = product.sizes?.[0] || "Free Size";
-    addToCart(product, size, qty, openDrawer);
+    return addToCart(product, size, qty, openDrawer);
   }
 
   const openCart = () => setIsCartOpen(true);
@@ -156,16 +163,16 @@ export function CartProvider({ children }) {
   return (
     <CartContext.Provider
       value={{
-        items,
+        items: isAuthenticated && loaded === storageKey ? items : [],
         addToCart,
         addItem,
         updateQty,
         removeFromCart,
         clearCart,
-        count,
-        subtotal,
-        mrpTotal,
-        isCartOpen,
+        count: isAuthenticated && loaded === storageKey ? count : 0,
+        subtotal: isAuthenticated && loaded === storageKey ? subtotal : 0,
+        mrpTotal: isAuthenticated && loaded === storageKey ? mrpTotal : 0,
+        isCartOpen: isAuthenticated && isCartOpen,
         openCart,
         closeCart,
         toggleCart,

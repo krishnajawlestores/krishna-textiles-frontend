@@ -124,14 +124,14 @@ export default function ProductPage({ params }) {
 
   function handleAdd() {
     if (isOutOfStock) return;
-    addToCart(product, size, qty, true, null, selectedColor?.name || null, selectedImage || null);
+    if (!addToCart(product, size, qty, true, null, selectedColor?.name || null, selectedImage || null)) return;
     setAdded(true);
     setTimeout(() => setAdded(false), 1800);
   }
 
   function handleBuyNow() {
     if (isOutOfStock) return;
-    addToCart(product, size, qty, false, null, selectedColor?.name || null, selectedImage || null);
+    if (!addToCart(product, size, qty, false, null, selectedColor?.name || null, selectedImage || null)) return;
     router.push("/cart");
   }
 

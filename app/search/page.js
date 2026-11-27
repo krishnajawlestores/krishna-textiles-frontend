@@ -5,6 +5,8 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import ProductCard from "@/components/ProductCard";
+import ProductPagination from "@/components/ProductPagination";
+import useProductPage from "@/lib/useProductPage";
 import { SearchX, ChevronRight, Loader2 } from "lucide-react";
 
 function SearchResults() {
@@ -12,21 +14,8 @@ function SearchResults() {
   const q = (params.get("q") || "").trim();
   const categoryFilter = params.get("category");
 
-  const [results, setResults] = useState([]);
-  const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    if (!q) { setResults([]); return; }
-    setLoading(true);
-    api.products
-      .getAll({ search: q, ...(categoryFilter && categoryFilter !== "all" ? { category: categoryFilter } : {}) })
-      .then((data) => {
-        const list = Array.isArray(data) ? data : (data.data || []);
-        setResults(list);
-      })
-      .catch(() => setResults([]))
-      .finally(() => setLoading(false));
-  }, [q, categoryFilter]);
+  const listing = useProductPage({ search: q, ...(categoryFilter && categoryFilter !== 'all' ? { category: categoryFilter } : {}) }, !!q);
+  const { products: results, total, loading } = listing;
 
   return (
     <div className="container-x py-6">
@@ -44,7 +33,7 @@ function SearchResults() {
             Search results for &ldquo;{q}&rdquo;
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            {loading ? "Searching…" : <>Found <strong className="text-slate-800">{results.length}</strong> matching textile items</>}
+            {loading ? "Searching…" : <>Found <strong className="text-slate-800">{total}</strong> matching textile items</>}
           </p>
         </div>
         <Link href="/category/all" className="text-xs font-bold text-[#0c2340] hover:text-[#d32f2f]">
@@ -57,7 +46,7 @@ function SearchResults() {
           <Loader2 size={32} className="animate-spin text-[#0c2340] mr-3" />
           <span className="text-sm font-medium">Searching products…</span>
         </div>
-      ) : results.length === 0 ? (
+      ) : listing.error ? <p role="alert">{listing.error} <button onClick={listing.retry}>Retry</button></p> : results.length === 0 ? (
         <div className="bg-white rounded border border-slate-200 p-16 text-center shadow-sm max-w-lg mx-auto">
           <div className="w-14 h-14 rounded bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
             <SearchX size={28} />
@@ -77,6 +66,7 @@ function SearchResults() {
           ))}
         </div>
       )}
+      <ProductPagination {...listing} />
     </div>
   );
 }

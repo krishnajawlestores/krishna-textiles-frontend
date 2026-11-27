@@ -16,7 +16,7 @@ export default function ProductCard({ product }) {
   function handleAddToCart(e) {
     e.preventDefault();
     e.stopPropagation();
-    addItem(product, 1, true); // Opens offcanvas cart drawer
+    if (!addItem(product, 1, true)) return;
     setAdded(true);
     setTimeout(() => setAdded(false), 1500);
   }

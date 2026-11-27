@@ -47,7 +47,13 @@ export default function SignInPage() {
       await login(emailOrPhone.trim().toLowerCase(), password);
       setSuccess(true);
       setTimeout(() => {
-        router.push("/profile");
+        const returnTo = new URLSearchParams(window.location.search).get('returnTo');
+        let target = '/profile';
+        try {
+          const url = new URL(returnTo || '/profile', window.location.origin);
+          if (url.origin === window.location.origin) target = url.pathname + url.search + url.hash;
+        } catch {}
+        router.push(target);
       }, 700);
     } catch (err) {
       setError(err.message || "Invalid email or password. Please try again.");
